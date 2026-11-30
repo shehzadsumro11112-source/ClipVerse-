@@ -9,20 +9,18 @@ jobs:
         run: |
           unzip -o *.zip -d project
           ls -R project | head -n 100
-      - name: Find project folder
-        run: |
-          echo "PROJECT_DIR=$(find project -name gradlew | head -n 1 | xargs dirname)" >> $GITHUB_ENV
-          echo $PROJECT_DIR
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
       - name: Build APK
-        working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          DIR=$(dirname $(find project -name gradlew | head -n 1))
+          echo "Found in $DIR"
+          cd "$DIR"
           chmod +x gradlew
           ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: ClipVerse-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: '**/app/build/outputs/apk/debug/*.apk'
