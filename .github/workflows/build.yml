@@ -8,18 +8,18 @@ jobs:
       - name: Unzip project
         run: |
           unzip -o *.zip -d project
-          ls -R project | head -n 100
+          ls project/ClipVerse-Native/
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.5
       - name: Build APK
         run: |
-          DIR=$(dirname $(find project -name gradlew | head -n 1))
-          echo "Found in $DIR"
-          cd "$DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          cd project/ClipVerse-Native
+          gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: ClipVerse-APK
