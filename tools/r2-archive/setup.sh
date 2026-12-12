@@ -11,7 +11,7 @@ ask() { local v; printf "%s" "$1" >&2; read -r v <&3; echo "$v"; }
 # ask again until the answer looks right: askv "question" "regex" "hint"
 askv() { local v; while true; do printf "%s" "$1" >&2; if [ "$4" = hide ]; then read -rs v <&3; echo >&2; else read -r v <&3; fi
   v=$(printf "%s" "$v" | tr -d '\r' | sed 's/^[[:space:]"]*//; s/[[:space:]"]*$//')
-  if printf "%s" "$v" | grep -Eq "$2"; then echo "$v"; return; fi; echo "  That does not look right ($3). Paste it again." >&2; done; }
+  if [ "$(printf "%s" "$v" | tr A-Z a-z)" != enter ] && printf "%s" "$v" | grep -Eq "$2"; then echo "$v"; return; fi; echo "  That does not look right ($3). Paste it again." >&2; done; }
 asks() { local v; printf "%s" "$1" >&2; read -rs v <&3; echo >&2; echo "$v"; }
 
 echo "== ClipVerse R2 -> Oracle archive setup =="
