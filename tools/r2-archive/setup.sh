@@ -41,17 +41,17 @@ else
       if [ "$N" -ge "$BEST" ]; then BEST=$N; FOUND="$D"; fi
     done < <(find "$HOME" /opt /srv /var/www /home -maxdepth 7 -type d -path "*/uploads/videos" -not -path "*/node_modules/*" 2>/dev/null | sort -u)
   fi
-  echo "Videos folder found: ${FOUND:-none}"
-  V=$(ask "Press the Enter KEY to use it (or paste another folder): ")
-  VIDEOS_DIR="${V:-$FOUND}"
+  echo "Videos folder: ${FOUND:-none}"
+  VIDEOS_DIR="${VIDEOS_DIR:-$FOUND}"   # no question: the running server's folder is used
+  [ -d "$VIDEOS_DIR" ] || { V=$(ask "Videos folder not found. Paste the folder: "); VIDEOS_DIR="$V"; }
   while [ ! -d "$VIDEOS_DIR" ]; do V=$(ask "  Folder not found. Press the Enter KEY for $FOUND or paste a folder: "); VIDEOS_DIR="${V:-$FOUND}"; done
   echo "  Using: $VIDEOS_DIR"
   echo "[2/4] Paste each VALUE from Vercel > Settings > Environment Variables, then press the Enter key:"
-  A=$(askv "R2_ACCOUNT_ID: " '[0-9a-fA-F]{32}' '32 letters/numbers')
-  B=$(askv "R2_BUCKET: " '^[a-z0-9][a-z0-9.-]{2,62}$' 'bucket name, small letters')
-  P=$(askv "R2_PUBLIC_URL: " '^https?://[^ ]+$' 'starts with https://')
-  K=$(askv "R2_ACCESS_KEY_ID: " '[0-9a-fA-F]{32}' '32 letters/numbers')
-  S=$(askv "R2_SECRET_ACCESS_KEY (hidden): " '[0-9a-fA-F]{64}' '64 letters/numbers' hide)
+  A="${R2_ACCOUNT_ID:-}"; [ -n "$A" ] || A=$(askv "R2_ACCOUNT_ID: " '[0-9a-fA-F]{32}' '32 letters/numbers')
+  B="${R2_BUCKET:-}"; [ -n "$B" ] || B=$(askv "R2_BUCKET: " '^[a-z0-9][a-z0-9.-]{2,62}$' 'bucket name, small letters')
+  P="${R2_PUBLIC_URL:-}"; [ -n "$P" ] || P=$(askv "R2_PUBLIC_URL: " '^https?://[^ ]+$' 'starts with https://')
+  K="${R2_ACCESS_KEY_ID:-}"; [ -n "$K" ] || K=$(askv "R2_ACCESS_KEY_ID: " '[0-9a-fA-F]{32}' '32 letters/numbers')
+  S="${R2_SECRET_ACCESS_KEY:-}"; [ -n "$S" ] || S=$(askv "R2_SECRET_ACCESS_KEY (hidden): " '[0-9a-fA-F]{64}' '64 letters/numbers' hide)
   echo "Now paste FIREBASE_SERVICE_ACCOUNT (the whole {...} text), then press Enter on an empty line:"
   : > service-account.json; chmod 600 service-account.json
   while true; do
