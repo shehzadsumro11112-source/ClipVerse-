@@ -8,6 +8,10 @@ RAW="https://raw.githubusercontent.com/shehzadsumro11112-source/ClipVerse-/main/
 DIR="$HOME/r2-archive"
 exec 3</dev/tty   # answers come from the keyboard even when this script is piped from curl
 ask() { local v; printf "%s" "$1" >&2; read -r v <&3; echo "$v"; }
+# ask again until the answer looks right: askv "question" "regex" "hint"
+askv() { local v; while true; do printf "%s" "$1" >&2; if [ "$4" = hide ]; then read -rs v <&3; echo >&2; else read -r v <&3; fi
+  v=$(printf "%s" "$v" | tr -d '\r' | sed 's/^[[:space:]"]*//; s/[[:space:]"]*$//')
+  if printf "%s" "$v" | grep -Eq "$2"; then echo "$v"; return; fi; echo "  That does not look right ($3). Paste it again." >&2; done; }
 asks() { local v; printf "%s" "$1" >&2; read -rs v <&3; echo >&2; echo "$v"; }
 
 echo "== ClipVerse R2 -> Oracle archive setup =="
@@ -23,21 +27,39 @@ echo "[1/4] script downloaded to $DIR"
 if [ -f .env ] && grep -q R2_SECRET_ACCESS_KEY .env && [ -f service-account.json ]; then
   echo "[2/4] keys already saved (to change them: rm ~/r2-archive/.env and run again)"
 else
-  # where the server keeps its videos
-  FOUND=$(find "$HOME" /opt /srv /var/www /home -maxdepth 7 -type d -path "*/uploads/videos" -not -path "*/node_modules/*" 2>/dev/null | head -1)
-  if [ -z "$FOUND" ]; then FOUND=$(sudo find / -maxdepth 7 -type d -path "*/uploads/videos" -not -path "*/node_modules/*" -not -path "/proc/*" 2>/dev/null | head -1 || true); fi
+  # where the server keeps its videos: the folder of the RUNNING server.js first, else the folder with the most videos
+  FOUND=""
+  for PID in $(pgrep -f "server.js" 2>/dev/null); do
+    CWD=$(readlink "/proc/$PID/cwd" 2>/dev/null || sudo readlink "/proc/$PID/cwd" 2>/dev/null || true)
+    if [ -n "$CWD" ] && [ -d "$CWD/uploads/videos" ]; then FOUND="$CWD/uploads/videos"; echo "Running server found in: $CWD"; break; fi
+  done
+  if [ -z "$FOUND" ]; then
+    BEST=0
+    while IFS= read -r D; do
+      N=$(ls "$D" 2>/dev/null | grep -ci '\.mp4$' || true)
+      echo "  $D  ($N videos)"
+      if [ "$N" -ge "$BEST" ]; then BEST=$N; FOUND="$D"; fi
+    done < <(find "$HOME" /opt /srv /var/www /home -maxdepth 7 -type d -path "*/uploads/videos" -not -path "*/node_modules/*" 2>/dev/null | sort -u)
+  fi
   echo "Videos folder found: ${FOUND:-none}"
-  V=$(ask "Press Enter to use it, or type the right folder: ")
+  V=$(ask "Press the Enter KEY to use it (or paste another folder): ")
   VIDEOS_DIR="${V:-$FOUND}"
-  echo "[2/4] Paste the values from Vercel > Settings > Environment Variables:"
-  A=$(ask "R2_ACCOUNT_ID: ")
-  B=$(ask "R2_BUCKET: ")
-  P=$(ask "R2_PUBLIC_URL: ")
-  K=$(ask "R2_ACCESS_KEY_ID: ")
-  S=$(asks "R2_SECRET_ACCESS_KEY (hidden): ")
+  while [ ! -d "$VIDEOS_DIR" ]; do V=$(ask "  Folder not found. Press the Enter KEY for $FOUND or paste a folder: "); VIDEOS_DIR="${V:-$FOUND}"; done
+  echo "  Using: $VIDEOS_DIR"
+  echo "[2/4] Paste each VALUE from Vercel > Settings > Environment Variables, then press the Enter key:"
+  A=$(askv "R2_ACCOUNT_ID: " '[0-9a-fA-F]{32}' '32 letters/numbers')
+  B=$(askv "R2_BUCKET: " '^[a-z0-9][a-z0-9.-]{2,62}$' 'bucket name, small letters')
+  P=$(askv "R2_PUBLIC_URL: " '^https?://[^ ]+$' 'starts with https://')
+  K=$(askv "R2_ACCESS_KEY_ID: " '[0-9a-fA-F]{32}' '32 letters/numbers')
+  S=$(askv "R2_SECRET_ACCESS_KEY (hidden): " '[0-9a-fA-F]{64}' '64 letters/numbers' hide)
   echo "Now paste FIREBASE_SERVICE_ACCOUNT (the whole {...} text), then press Enter on an empty line:"
   : > service-account.json; chmod 600 service-account.json
-  while IFS= read -r line <&3; do [ -z "$line" ] && break; printf "%s\n" "$line" >> service-account.json; done
+  while true; do
+    : > service-account.json
+    while IFS= read -r line <&3; do [ -z "$line" ] && break; printf "%s\n" "$line" >> service-account.json; done
+    if grep -q '"private_key"' service-account.json && grep -q '"client_email"' service-account.json; then break; fi
+    echo "  That is not the service account text (it must have private_key and client_email). Paste it again, then an empty line:"
+  done
   umask 077
   cat > .env <<ENV
 R2_ACCOUNT_ID=$A
