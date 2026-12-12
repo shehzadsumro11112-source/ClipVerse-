@@ -48,7 +48,8 @@ async function main() {
   log('R2 ' + gb(plan.total) + ': ' + plan.move.length + ' to move');
   let free = Infinity;
   try { const st = fs.statfsSync(VIDEOS_DIR); free = st.bavail * st.bsize; } catch (e) {}
-  for (const m of plan.move) {
+  // only videos uploaded by the app (videos/...) move; files put on R2 by hand (ads etc.) are left alone
+  for (const m of plan.move.filter(x => /^videos\//.test(x.key))) {
     if (free - m.size < 3 * GB) { log('STOP: the Oracle disk is almost full (' + gb(free) + ' free)'); break; }
     const dest = path.join(VIDEOS_DIR, m.name);
     try {
