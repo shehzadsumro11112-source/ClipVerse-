@@ -2,7 +2,7 @@
 # ClipVerse: R2 -> Oracle auto-archive. Run on the Oracle server (no questions, no keys here):
 #   curl -fsSL https://raw.githubusercontent.com/shehzadsumro11112-source/ClipVerse-/main/tools/r2-archive/setup.sh | bash
 # Needs website V101+ (it has /api/r2-archive). Every hour: when R2 is over 9 GB the oldest videos move here.
-RAW="https://raw.githubusercontent.com/shehzadsumro11112-source/ClipVerse-/014b44b7aaaaf3af8240b9bd249b55b49bd0d914/tools/r2-archive"
+RAW="https://raw.githubusercontent.com/shehzadsumro11112-source/ClipVerse-/b405c6ffe0aa1f3d613e92daea4e62cba12c7592/tools/r2-archive"
 DIR="$HOME/r2-archive"
 echo "== ClipVerse R2 -> Oracle archive setup =="
 NODE=$(command -v node || true)
