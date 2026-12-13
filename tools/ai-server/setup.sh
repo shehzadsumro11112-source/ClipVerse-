@@ -73,6 +73,44 @@ fi
 curl -fsS http://127.0.0.1:8790/ai/health || { echo; echo "AI server did not start:"; tail -5 ai.log; exit 1; }
 echo; echo "[4/6] AI server running"
 
+# ---- NEW AI-only server (CV_DOMAIN=name.duckdns.org): its own Caddy with free HTTPS, ports 80/443 opened
+if [ -n "$CV_DOMAIN" ] && ! command -v caddy >/dev/null 2>&1 && [ ! -f /etc/caddy/Caddyfile ]; then
+  case "$(uname -m)" in aarch64|arm64) CA=arm64;; *) CA=amd64;; esac
+  echo "      installing Caddy ($CA)..."
+  curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v2.8.4/caddy_2.8.4_linux_$CA.tar.gz" -o /tmp/caddy.tgz || { echo "Caddy download failed."; exit 1; }
+  rm -rf /tmp/cdx && mkdir -p /tmp/cdx && tar -xzf /tmp/caddy.tgz -C /tmp/cdx && sudo install -m 755 /tmp/cdx/caddy /usr/local/bin/caddy && rm -rf /tmp/cdx /tmp/caddy.tgz
+  sudo restorecon -v /usr/local/bin/caddy >/dev/null 2>&1
+  sudo mkdir -p /etc/caddy /var/lib/caddy
+  printf '%s {\n\thandle /ai/* {\n\t\treverse_proxy 127.0.0.1:8790\n\t}\n\trespond "ClipVerse AI" 200\n}\n' "$CV_DOMAIN" | sudo tee /etc/caddy/Caddyfile >/dev/null
+  sudo tee /etc/systemd/system/caddy.service >/dev/null <<UNIT
+[Unit]
+Description=Caddy (ClipVerse AI)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Environment=XDG_DATA_HOME=/var/lib/caddy XDG_CONFIG_HOME=/var/lib/caddy
+ExecStart=/usr/local/bin/caddy run --adapter caddyfile --config /etc/caddy/Caddyfile
+ExecReload=/usr/local/bin/caddy reload --adapter caddyfile --config /etc/caddy/Caddyfile
+Restart=always
+[Install]
+WantedBy=multi-user.target
+UNIT
+  sudo systemctl daemon-reload && sudo systemctl enable --now caddy || { echo "Caddy did not start."; exit 1; }
+  # open 80 / 443 in the server's own firewall (the Oracle subnet must allow them too)
+  if command -v firewall-cmd >/dev/null 2>&1; then
+    sudo firewall-cmd --permanent --add-service=http --add-service=https >/dev/null 2>&1; sudo firewall-cmd --reload >/dev/null 2>&1
+  else
+    for P in 80 443; do sudo iptables -C INPUT -p tcp --dport $P -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 5 -p tcp --dport $P -j ACCEPT; done
+    sudo netfilter-persistent save >/dev/null 2>&1
+  fi
+  MYIP=$(curl -fsS https://api.ipify.org 2>/dev/null)
+  echo "[5/6] Caddy installed for $CV_DOMAIN (this server's IP: $MYIP)"
+  for i in $(seq 1 40); do curl -fsS "https://$CV_DOMAIN/ai/health" >/dev/null 2>&1 && break; sleep 3; done
+  if curl -fsS "https://$CV_DOMAIN/ai/health"; then echo; echo "[6/6] DONE. https://$CV_DOMAIN is ready."; exit 0; fi
+  echo "Not reachable yet. Check: 1) DuckDNS $CV_DOMAIN points to $MYIP  2) Oracle subnet allows ports 80 and 443. Then run this command again."
+  exit 1
+fi
+
 # ---- Caddy: https://clipverse.duckdns.org/ai/* -> this server (the video server keeps everything else)
 CF=/etc/caddy/Caddyfile
 [ -f "$CF" ] || CF=$(sudo find / -maxdepth 4 -name Caddyfile -not -path "/proc/*" 2>/dev/null | head -1)
