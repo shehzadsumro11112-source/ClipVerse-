@@ -44,6 +44,10 @@ else
     if [ "$(uname -m)" = "x86_64" ]; then IDX="--index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple"; else IDX=""; fi
     venv/bin/pip install -q $IDX "torch==2.3.1" "torchaudio==2.3.1" "numpy<2" 2>&1 | tail -2
     venv/bin/pip install -q "demucs==4.0.1" soundfile "numpy<2" 2>&1 | tail -2
+    if [ ! -x venv/bin/demucs ]; then   # a helper package (lameenc, only for mp3) may have no build for this CPU: install without it
+      venv/bin/pip install -q --no-deps "demucs==4.0.1" && venv/bin/pip install -q dora-search einops julius openunmix pyyaml tqdm soundfile "numpy<2" 2>&1 | tail -2
+      venv/bin/python -c "import lameenc" 2>/dev/null || echo "# stub: mp3 output is not used" > "$(venv/bin/python -c 'import site; print(site.getsitepackages()[0])')/lameenc.py"
+    fi
     if [ -x venv/bin/demucs ]; then
       echo "      testing demucs (downloads the voice model once)..."
       bin/ffmpeg -v error -y -f lavfi -i "sine=frequency=300:duration=4" -ac 2 -ar 44100 /tmp/cvt.wav
