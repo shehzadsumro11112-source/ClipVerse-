@@ -26,8 +26,9 @@ for CP in $COMPS; do
 done
 
 # the existing server: its compartment, subnet, network security groups and SSH key
-OLD=""; OC=""
-for CP in $COMPS; do
+OLD="${CV_OLD:-}"; OC="${CV_OLD_COMP:-}"
+[ -n "$OLD" ] && COMPS_SEARCH="" || COMPS_SEARCH="$COMPS"
+for CP in $COMPS_SEARCH; do
   OLD=$(oci compute instance list -c "$CP" --all --lifecycle-state RUNNING 2>/dev/null | jq -r --arg n "$NAME" '[.data[] | select(."display-name"!=$n)] | .[0].id // empty')
   [ -n "$OLD" ] && { OC="$CP"; break; }
 done
@@ -72,22 +73,27 @@ echo "[3/5] making $NAME (Ampere A1, 2 OCPU, 12 GB = Always Free)..."
 
 ADS=$(oci iam availability-domain list -c "$C" | jq -r '.data[].name')
 NEWID=""
-for TRY in $(seq 1 12); do
+TRIES="${CV_TRIES:-12}"
+for TRY in $(seq 1 $TRIES); do
   for AD in $ADS; do
+   for SC in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}'; do
     OUT=$(oci compute instance launch -c "$OC" --availability-domain "$AD" --display-name "$NAME" \
-      --shape VM.Standard.A1.Flex --shape-config '{"ocpus":2,"memoryInGBs":12}' --image-id "$IMG" \
+      --shape VM.Standard.A1.Flex --shape-config "$SC" --image-id "$IMG" \
       --subnet-id "$SUB" --assign-public-ip true $NSGARG \
       --ssh-authorized-keys-file /tmp/cv-keys.pub --user-data-file /tmp/cv-init.sh 2>&1)
     NEWID=$(echo "$OUT" | jq -r '.data.id // empty' 2>/dev/null)
-    [ -n "$NEWID" ] && break 2
+    [ -n "$NEWID" ] && break 3
     MSG=$(echo "$OUT" | grep -o '"message": "[^"]*"' | head -1)
-    echo "      $AD: ${MSG:-failed}"
-    echo "$OUT" | grep -qiE "LimitExceeded|limit" && { echo "Free ARM limit is already used (another A1 server exists?)."; exit 1; }
+    echo "      $(date +%H:%M) $AD $SC: ${MSG:-failed}"
+    echo "$OUT" | grep -qiE "LimitExceeded|QuotaExceeded" && { echo "Free ARM limit is already used (another A1 server exists?)."; exit 3; }
+    echo "$OUT" | grep -qiE "NotAuthorized" && { echo "No permission (check the Oracle policy)."; exit 4; }
+   done
   done
-  echo "      no free ARM space right now, trying again in 60 s ($TRY/12)..."
+  [ "$TRY" -lt "$TRIES" ] || break
+  echo "      no free ARM space right now, trying again in 60 s ($TRY/$TRIES)..."
   sleep 60
 done
-[ -n "$NEWID" ] || { echo "Oracle has no free ARM space now. Run the same command again later (night time works best)."; exit 1; }
+[ -n "$NEWID" ] || { echo "Oracle has no free ARM space now. Run the same command again later (night time works best)."; exit 2; }
 
 echo "[4/5] starting..."
 for i in $(seq 1 60); do
