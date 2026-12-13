@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
+const os = require('os');
 
 const HOME = __dirname;
 const PORT = parseInt(process.env.PORT || '8790', 10);
@@ -20,7 +21,9 @@ const JOBS = path.join(HOME, 'jobs');
 const BIN = path.join(HOME, 'bin');
 process.env.PATH = BIN + ':' + path.join(HOME, 'venv', 'bin') + ':' + process.env.PATH;
 const MAX_UPLOAD = 450 * 1024 * 1024;
-const LIMITS = { stabilize: 60, slowmo: 10, vocals: 360, novocals: 360 };   // seconds of source
+// small server (1 GB RAM micro VM): smaller pictures, fewer threads and shorter clips, so the video server never runs out of memory
+const SMALL = os.totalmem() < 2.5e9;
+const LIMITS = SMALL ? { stabilize: 30, slowmo: 6, vocals: 0, novocals: 0 } : { stabilize: 60, slowmo: 10, vocals: 360, novocals: 360 };   // seconds of source
 fs.mkdirSync(JOBS, { recursive: true });
 const log = (...a) => console.log(new Date().toISOString().replace('T', ' ').slice(0, 19), ...a);
 
@@ -72,9 +75,9 @@ function run(cmd, args, onLine, cwd) {
 const probe = f => parseFloat(has('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f])) || 0;
 // "-progress pipe:1" lines -> 0..1 of [len] seconds
 const progressOf = (len, set) => l => { const m = l.match(/^out_time_(?:us|ms)=(\d+)/); if (m) set(Math.min(1, parseInt(m[1], 10) / 1e6 / Math.max(len, 0.1))); };
-const SCALE = 'scale=trunc(iw*min(1\\,1920/max(iw\\,ih))/2)*2:-2';
-const SCALE_SM = 'scale=trunc(iw*min(1\\,1280/max(iw\\,ih))/2)*2:-2';
-const ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'];
+const SCALE = 'scale=trunc(iw*min(1\\,' + (SMALL ? 1280 : 1920) + '/max(iw\\,ih))/2)*2:-2';
+const SCALE_SM = 'scale=trunc(iw*min(1\\,' + (SMALL ? 854 : 1280) + '/max(iw\\,ih))/2)*2:-2';
+const ENC = [...(SMALL ? ['-threads', '2'] : []), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'];
 
 async function work(j) {
   const d = j.dir, inp = path.join(d, 'in'), cut = ['-ss', String(j.ss), '-t', String(j.dur)];
@@ -135,7 +138,7 @@ http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname.replace(/\/+$/, '');
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' }); return res.end(); }
-    if (p === '/ai/health') return send(res, 200, { ok: true, ops: OPS, vidstab: VIDSTAB, queue: queue.length + (busy ? 1 : 0) });
+    if (p === '/ai/health') return send(res, 200, { ok: true, ops: OPS, vidstab: VIDSTAB, small: SMALL, limits: LIMITS, queue: queue.length + (busy ? 1 : 0) });
 
     if (req.method === 'POST' && p === '/ai/jobs') {
       const uid = await uidOf(req);
